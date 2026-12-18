@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEON CITY ULTIMATE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080817;color:white;font-family:Arial;text-align:center;overflow:hidden}
+h1{color:#00f7ff;text-shadow:0 0 15px #00eaff;margin:12px}
+#info{display:flex;justify-content:space-around;font-size:17px}
+canvas{display:block;margin:10px auto;width:min(94vw,420px);height:auto;border:2px solid #00eaff;border-radius:12px;box-shadow:0 0 25px #00bfff}
+button{background:#111d36;color:#00f7ff;border:1px solid #00eaff;border-radius:12px;padding:13px 20px;font-size:17px;font-weight:bold}
+.controls{display:flex;justify-content:center;gap:25px}
+#start{position:fixed;inset:0;background:#080817ee;display:flex;align-items:center;justify-content:center;z-index:5}
+.panel{padding:25px;border:1px solid #00eaff;border-radius:18px;background:#11152b;max-width:330px}
+#combo{
+position:fixed;top:36%;left:0;width:100%;
+font-size:38px;font-weight:1000;
+text-shadow:0 0 15px currentColor;
+pointer-events:none;opacity:0;
+}
+</style>
+</head>
+<body>
+<h1>🌃 NEON CITY</h1>
+<div id="info">
+<span>⭐ <b id="score">0</b></span>
+<span>🚀 <b id="speed">1</b>x</span>
+<span>❤️ <b id="lives">3</b></span>
+</div>
+<canvas id="game" width="420" height="600"></canvas>
+<div id="combo">COMBO!</div>
+<div class="controls">
+<button id="left">◀ SOL</button>
+<button id="right">SAĞ ▶</button>
+</div>
+<div id="start"><div class="panel">
+<h1>NEON CITY</h1>
+<p>🚗 Trafikten kaç!</p>
+<p>💎 Altınları topla!</p>
+<p>🔥 500 puana ulaşabilir misin?</p>
+<button id="play">OYUNA BAŞLA</button>
+</div></div>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+let player={x:190,y:485};
+let enemies=[],coins=[],particles=[];
+let score=0,lives=3,frame=0,road=0;
+let running=false,left=false,right=false;
+let flash=0,shake=0,invincible=0;
+let speedBonus=0;
+let comboText="",comboColor="#fff",comboTime=0;
+let comboScale=1,comboFlash=0;
+let milestones={60:false,100:false,500:false};
+
+function car(x,y,color){
+ctx.fillStyle="#05050a";ctx.fillRect(x-4,y+8,48,55);
+ctx.fillStyle=color;ctx.fillRect(x,y,40,65);
+ctx.fillStyle="#9ffcff";ctx.fillRect(x+6,y+10,28,18);
+ctx.fillStyle="#17202a";ctx.fillRect(x+6,y+34,28,18);
+ctx.fillStyle="#ff344f";
+ctx.fillRect(x+3,y+57,8,5);ctx.fillRect(x+29,y+57,8,5);
+}
+
+function explosion(x,y,color){
+for(let i=0;i<45;i++){
+let a=Math.random()*Math.PI*2;
+let s=2+Math.random()*8;
+particles.push({
+x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
+life:30+Math.random()*30,
+color:color||["#ff3158","#ffe34d","#00eaff","#ffffff"][i%4]
+});
+}
+}
+
+function say(text){
+if(!("speechSynthesis" in window))return;
+speechSynthesis.cancel();
+let utterance=new SpeechSynthesisUtterance(text);
+utterance.lang="tr-TR";
+utterance.rate=0.85;
+utterance.pitch=1.2;
+speechSynthesis.speak(utterance);
+}
+
+function milestone(points){
+if(milestones[points])return;
+milestones[points]=true;
+
+if(points===60){
+speedBonus+=0.5;
+comboText="🔥 60 COMBO!";
+comboColor="#ff263f";
+comboTime=120;
+comboScale=0.5;
+comboFlash=20;
+flash=12;
+shake=8;
+explosion(210,300,"#ff263f");
+}else if(points===100){
+speedBonus+=1;
+comboText="💜 ÇOK İYİSİN!";
+comboColor="#bd52ff";
+comboTime=150;
+comboScale=0.5;
+comboFlash=25;
+flash=18;
+shake=12;
+explosion(210,300,"#bd52ff");
+say("Çok iyisin!");
+}else if(points===500){
+speedBonus+=2;
+comboText="SÜÜÜÜÜ! 🐐";
+comboColor="#ffe34d";
+comboTime=220;
+comboScale=0.5;
+comboFlash=35;
+flash=25;
+shake=18;
+explosion(210,300,"#ffe34d");
+say("Çok iyisin! Süüüüü!");
+}
+}
+
+function drawEffects(){
+particles.forEach(p=>{
+p.x+=p.vx;p.y+=p.vy;
+p.vx*=.96;p.vy*=.96;p.life--;
+ctx.globalAlpha=Math.max(0,p.life/60);
+ctx.fillStyle=p.color;
+ctx.beginPath();
+ctx.arc(p.x,p.y,Math.max(1,p.life/8),0,Math.PI*2);
+ctx.fill();
+});
+ctx.globalAlpha=1;
+particles=particles.filter(p=>p.life>0);
+
+if(flash>0){
+ctx.fillStyle=`rgba(255,0,35,${flash/35})`;
+ctx.fillRect(0,0,420,600);
+flash--;
+}
+
+if(comboTime>0){
+comboTime--;
+comboScale=Math.min(1.4,comboScale+.045);
+let fade=Math.min(1,comboTime/20);
+ctx.save();
+ctx.globalAlpha=fade;
+ctx.translate(210,280);
+ctx.scale(comboScale,comboScale);
+ctx.textAlign="center";
+ctx.font="bold 37px Arial";
+ctx.fillStyle=comboColor;
+ctx.shadowColor=comboColor;
+ctx.shadowBlur=25;
+ctx.fillText(comboText,0,0);
+ctx.restore();
+}
+}
+
+function drawRoad(){
+ctx.fillStyle="#111322";ctx.fillRect(0,0,420,600);
+ctx.fillStyle="#292c40";ctx.fillRect(45,0,330,600);
+ctx.strokeStyle="#00eaff";ctx.lineWidth=4;
+ctx.strokeRect(45,0,330,600);
+ctx.strokeStyle="#ddd";ctx.lineWidth=4;
+ctx.setLineDash([35,30]);ctx.lineDashOffset=-road;
+ctx.beginPath();
+ctx.moveTo(155,0);ctx.lineTo(155,600);
+ctx.moveTo(265,0);ctx.lineTo(265,600);
+ctx.stroke();ctx.setLineDash([]);
+road+=5+score/200+speedBonus;
+}
+
+function spawn(){
+if(frame%Math.max(35,75-Math.floor(score/100)*4)===0){
+let lane=[75,185,295][Math.floor(Math.random()*3)];
+enemies.push({x:lane,y:-80,color:["#ff3158","#ffc400","#8d5cff"][Math.floor(Math.random()*3)]});
+}
+if(frame%75===0){
+coins.push({x:[95,205,315][Math.floor(Math.random()*3)],y:-30});
+}
+}
+
+function update(){
+if(!running)return;
+frame++;
+
+ctx.save();
+if(shake>0){
+ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+shake*=.82;
+if(shake<.5)shake=0;
+}
+
+drawRoad();
+
+if(left)player.x-=5;
+if(right)player.x+=5;
+player.x=Math.max(55,Math.min(325,player.x));
+
+let difficulty=4+score/150+speedBonus;
+enemies.forEach(e=>e.y+=difficulty);
+coins.forEach(c=>c.y+=difficulty);
+
+for(let e of enemies){
+if(!e.hit&&invincible===0&&
+player.x<e.x+40&&player.x+40>e.x&&
+player.y<e.y+65&&player.y+65>e.y){
+e.hit=true;lives--;
+document.getElementById("lives").textContent=lives;
+shake=18;flash=22;invincible=80;
+explosion(player.x+20,player.y+30);
+if(lives<=0){endGame();return}
+}
+}
+
+for(let c of coins){
+if(!c.hit&&Math.abs(player.x+20-c.x-10)<30&&
+Math.abs(player.y+25-c.y)<40){
+c.hit=true;
+score+=10;
+document.getElementById("score").textContent=score;
+if(score>=60)milestone(60);
+if(score>=100)milestone(100);
+if(score>=500)milestone(500);
+}
+}
+
+if(invincible>0)invincible--;
+
+enemies=enemies.filter(e=>e.y<650);
+coins=coins.filter(c=>c.y<650&&!c.hit);
+enemies.forEach(e=>car(e.x,e.y,e.color));
+
+coins.forEach(c=>{
+ctx.fillStyle="#ffe34d";
+ctx.shadowColor="#ffe34d";
+ctx.shadowBlur=15;
+ctx.beginPath();ctx.arc(c.x,c.y,11,0,Math.PI*2);ctx.fill();
+ctx.shadowBlur=0;
+});
+
+if(invincible===0||Math.floor(frame/5)%2===0)
+car(player.x,player.y,"#00eaff");
+
+spawn();
+drawEffects();
+ctx.restore();
+
+document.getElementById("speed").textContent=
+(1+Math.floor(score/100)+speedBonus).toFixed(1);
+
+requestAnimationFrame(update);
+}
+
+function endGame(){
+running=false;
+explosion(player.x+20,player.y+30,"#ff3158");
+let endAnim=0;
+function finalAnimation(){
+drawRoad();drawEffects();
+endAnim++;
+if(endAnim<45)requestAnimationFrame(finalAnimation);
+else{
+document.getElementById("start").style.display="flex";
+document.querySelector(".panel").innerHTML=
+`<h1>💥 OYUN BİTTİ!</h1>
+<h2>⭐ ${score} PUAN</h2>
+<p>${score>=500?"EFSANE PERFORMANS! 🐐":"Bir daha dene!"}</p>
+<button onclick="location.reload()">TEKRAR OYNA</button>`;
+}
+}
+finalAnimation();
+}
+
+document.getElementById("play").onclick=()=>{
+document.getElementById("start").style.display="none";
+running=true;update();
+};
+
+function control(id,key){
+let b=document.getElementById(id);
+b.onpointerdown=e=>{e.preventDefault();if(key==="left")left=true;else right=true};
+b.onpointerup=b.onpointerleave=b.onpointercancel=()=>{
+if(key==="left")left=false;else right=false;
+};
+}
+control("left","left");control("right","right");
+
+addEventListener("keydown",e=>{
+if(e.key==="ArrowLeft"||e.key==="a")left=true;
+if(e.key==="ArrowRight"||e.key==="d")right=true;
+});
+addEventListener("keyup",e=>{
+if(e.key==="ArrowLeft"||e.key==="a")left=false;
+if(e.key==="ArrowRight"||e.key==="d")right=false;
+});
+</script>
+</body>
+</html>
